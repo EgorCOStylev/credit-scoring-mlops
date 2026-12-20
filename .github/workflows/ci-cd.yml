@@ -46,12 +46,22 @@ jobs:
           scan-type: fs
           scanners: secret
           exit-code: "1"
-      - run: |
+      - name: Build API and frontend images
+        run: |
           docker build -t backend:ci .
           docker build -t frontend:ci -f frontend/Dockerfile .
+      - name: Wait for API and check prediction
+        run: |
           docker run -d --name scoring -p 127.0.0.1:8000:8000 backend:ci
-          curl -fsS --retry 10 --retry-connrefused http://localhost:8000/health
-          curl -fsS -H 'Content-Type: application/json' -d @tests/data/example_request.json http://localhost:8000/predict
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 1 --max-time 3 \
+            http://127.0.0.1:8000/health -o health.json
+          python -c "import json; assert json.load(open('health.json'))['ready'] is True"
+          curl -fsS --max-time 10 -H 'Content-Type: application/json' \
+            -d @tests/data/example_request.json http://127.0.0.1:8000/predict -o prediction.json
+          python -c "import json; p=json.load(open('prediction.json')); assert 0 <= p['default_probability'] <= 1 and p['variant']=='fp32'; print(p)"
+      - name: Show API logs on failure
+        if: failure()
+        run: docker logs --tail 100 scoring || true
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: backend:ci
