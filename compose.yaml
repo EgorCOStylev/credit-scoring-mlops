@@ -1,0 +1,82 @@
+services:
+  backend:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      INT8_PERCENT: "20"
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    depends_on: [backend]
+    ports: ["127.0.0.1:8080:8080"]
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.5.0
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./deploy/local/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/local/rules.yml:/etc/prometheus/scoring-rules.yml:ro
+      - scoring_metrics:/prometheus
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:12.3.2
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus, loki]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/scoring/dashboard.json
+    volumes:
+      - ./deploy/local/source.yml:/etc/grafana/provisioning/datasources/scoring.yaml:ro
+      - ./deploy/local/provider.yml:/etc/grafana/provisioning/dashboards/scoring.yaml:ro
+      - ./deploy/local/dashboard.json:/etc/scoring/dashboard.json:ro
+      - ./deploy/local/logs.json:/etc/scoring/logs.json:ro
+      - ./deploy/local/alerts.yml:/etc/grafana/provisioning/alerting/scoring.yaml:ro
+  loki:
+    profiles: [monitoring]
+    image: grafana/loki:3.5.7
+    command: ["-config.file=/etc/loki/scoring.yaml"]
+    ports: ["127.0.0.1:3100:3100"]
+    volumes:
+      - scoring_logs:/loki
+      - ./deploy/local/loki.yml:/etc/loki/scoring.yaml:ro
+  airflow:
+    profiles: [training]
+    build:
+      context: .
+      dockerfile: deploy/airflow/Dockerfile
+    ports: ["127.0.0.1:8081:8080"]
+    environment:
+      AIRFLOW_HOME: /opt/airflow/state
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__WEBSERVER__WORKERS: "3"
+      AIRFLOW__WEBSERVER__WEB_SERVER_WORKER_TIMEOUT: "30"
+      AIRFLOW__WEBSERVER__BASE_URL: http://127.0.0.1:8081
+      AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
+      SCORING_HOME: /opt/scoring
+    command:
+      - bash
+      - -ec
+      - |
+        if [ -f /opt/airflow/state/airflow-webserver.pid ]; then
+          mv /opt/airflow/state/airflow-webserver.pid /tmp/previous-webserver.pid
+        fi
+        exec airflow standalone
+    volumes:
+      - scoring_airflow:/opt/airflow/state
+      - ./release/airflow:/opt/scoring
+      - ./data/raw/uci.csv:/opt/scoring/train.csv:ro
+      - ./release/reference.csv:/opt/scoring/release/reference.csv:ro
+      - ./release/fp32.onnx:/opt/scoring/release/fp32.onnx:ro
+      - ./release/monitoring_shift/current.csv:/opt/scoring/shift.csv:ro
+volumes:
+  scoring_airflow:
+  scoring_logs:
+  scoring_metrics:

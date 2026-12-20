@@ -3,7 +3,7 @@ set -euo pipefail
 
 IMAGE=credit-default-api
 
-docker build -t "$IMAGE" .
+docker build -f Dockerfile.baseline -t "$IMAGE" .
 docker rm -f "$IMAGE" >/dev/null 2>&1 || true
 docker run -d --name "$IMAGE" -p 8000:8000 "$IMAGE"
 
@@ -16,3 +16,4 @@ curl -s -X POST http://localhost:8000/predict \
   -H "Content-Type: application/json" \
   -d @tests/data/example_request.json
 echo
+

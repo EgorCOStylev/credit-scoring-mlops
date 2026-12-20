@@ -1,0 +1,17 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кредитный скоринг</title>
+<style>body{max-width:620px;margin:5vh auto;padding:20px;background:#f1f5f5;color:#183447;font:17px system-ui}textarea,button,output{display:block;box-sizing:border-box;width:100%;padding:16px;border-radius:8px;border:1px solid #b8ccce}textarea{height:44vh}button{margin:14px 0;background:#006457;color:white;font:inherit;cursor:pointer}output{background:white}</style>
+<h1>Кредитный скоринг</h1><p>Вероятность дефолта в следующем месяце. Для демонстрации используйте обезличенный пример.</p>
+<textarea aria-label="Признаки клиента" id="data"></textarea><button id="run">Рассчитать вероятность</button><output id="result" aria-live="polite">Ожидаю данные</output>
+<script>
+const field=document.querySelector('#data'), out=document.querySelector('#result');
+fetch('/sample.json').then(r=>r.text()).then(t=>field.value=t);
+document.querySelector('#run').onclick=async()=>{
+try{
+const r=await fetch('/predict',{method:'POST',headers:{'Content-Type':'application/json','X-Experiment-ID':sessionStorage.id ||= Math.random().toString(36).slice(2)},body:JSON.stringify(JSON.parse(field.value))});
+if(!r.ok)throw Error('Ошибка API '+r.status);
+const p=await r.json();
+out.textContent=(100*p.default_probability).toFixed(2)+' % · '+p.variant+' · '+p.revision;
+}catch(e){out.textContent=e.message}
+}
+</script>
