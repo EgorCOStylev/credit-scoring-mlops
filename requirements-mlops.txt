@@ -1,0 +1,9 @@
+-r requirements-serving.txt
+pandas==2.3.3
+scikit-learn==1.7.2
+onnx==1.19.1
+xlrd==2.0.2
+evidently==0.7.17
+pytest>=8,<10
+httpx==0.28.1
+PyYAML>=6,<7

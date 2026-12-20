@@ -1,0 +1,81 @@
+{
+  "cpu": "Intel64 Family 6 Model 170 Stepping 4, GenuineIntel",
+  "os": "Windows",
+  "train": 24000,
+  "test": 6000,
+  "calls": 500,
+  "results": {
+    "sklearn": {
+      "auc": 0.7677612464040486,
+      "log_loss": 0.4415303907785069,
+      "max_error": 0.0,
+      "bytes": null,
+      "load": {
+        "batch1_workers1": {
+          "p95_ms": 1.2316,
+          "rows_s": 1670
+        },
+        "batch1_workers4": {
+          "p95_ms": 14.1521,
+          "rows_s": 1554
+        },
+        "batch64_workers1": {
+          "p95_ms": 3.2327,
+          "rows_s": 44991
+        },
+        "batch64_workers4": {
+          "p95_ms": 8.8554,
+          "rows_s": 67245
+        }
+      }
+    },
+    "fp32": {
+      "auc": 0.7677612464040486,
+      "log_loss": 0.44153039444357794,
+      "max_error": 2.384185791015625e-07,
+      "bytes": 46311,
+      "load": {
+        "batch1_workers1": {
+          "p95_ms": 0.2095,
+          "rows_s": 7274
+        },
+        "batch1_workers4": {
+          "p95_ms": 1.3112,
+          "rows_s": 6963
+        },
+        "batch64_workers1": {
+          "p95_ms": 0.3598,
+          "rows_s": 244852
+        },
+        "batch64_workers4": {
+          "p95_ms": 2.7549,
+          "rows_s": 405846
+        }
+      }
+    },
+    "int8": {
+      "auc": 0.7676753741410154,
+      "log_loss": 0.44166602115895454,
+      "max_error": 0.01237332820892334,
+      "bytes": 15676,
+      "load": {
+        "batch1_workers1": {
+          "p95_ms": 0.23,
+          "rows_s": 5879
+        },
+        "batch1_workers4": {
+          "p95_ms": 2.1465,
+          "rows_s": 6553
+        },
+        "batch64_workers1": {
+          "p95_ms": 0.3751,
+          "rows_s": 231541
+        },
+        "batch64_workers4": {
+          "p95_ms": 2.6062,
+          "rows_s": 394114
+        }
+      }
+    }
+  }
+}

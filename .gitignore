@@ -11,3 +11,11 @@ mlartifacts/
 .env
 *.egg-info/
 mlflow.db
+release/
+data/raw/uci.csv
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfplan
+.env.*
+!*.example
