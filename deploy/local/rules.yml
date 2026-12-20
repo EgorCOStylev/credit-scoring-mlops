@@ -1,0 +1,8 @@
+groups:
+  - name: scoring
+    rules:
+      - alert: ScoringDown
+        expr: up{job="scoring"} == 0
+        for: 30s
+      - alert: ScoringErrors
+        expr: sum(increase(scoring_requests_total{status="error"}[2m])) > 0

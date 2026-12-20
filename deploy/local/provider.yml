@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: scoring
+    type: file
+    options:
+      path: /etc/scoring

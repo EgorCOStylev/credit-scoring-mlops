@@ -1,0 +1,32 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: scoring
+  labels: {release: metrics}
+spec:
+  namespaceSelector:
+    matchNames: [staging, production]
+  selector:
+    matchLabels: {app: backend}
+  endpoints:
+    - port: http
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: scoring
+  labels: {release: metrics}
+spec:
+  groups:
+    - name: scoring
+      rules:
+        - alert: ScoringErrors
+          expr: sum by(namespace) (increase(scoring_requests_total{status="error"}[5m])) > 0
+          labels: {severity: warning}
+          annotations: {summary: "Ошибка инференса за последние 5 минут"}
+        - alert: ScoringUnavailable
+          expr: kube_deployment_status_replicas_available{deployment="backend",namespace=~"staging|production"} < 1
+          for: 2m
+          labels: {severity: critical}
+          annotations: {summary: "Все реплики API недоступны"}

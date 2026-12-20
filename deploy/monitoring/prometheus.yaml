@@ -1,0 +1,15 @@
+grafana:
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      url: http://loki-gateway.monitoring.svc.cluster.local
+      access: proxy
+  sidecar:
+    alerts:
+      enabled: true
+    dashboards:
+      enabled: true
+prometheus:
+  prometheusSpec:
+    retention: 7d

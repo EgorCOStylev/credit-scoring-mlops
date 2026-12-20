@@ -1,0 +1,22 @@
+{
+  "title": "События скоринга",
+  "uid": "scoring-logs",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {"from": "now-30m", "to": "now"},
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "События за минуту по источникам",
+      "gridPos": {"x":0,"y":0,"w":24,"h":7},
+      "datasource": {"type":"loki","uid":"loki"},
+      "targets": [{"refId":"A","expr":"sum by(service) (count_over_time({job=\"scoring\"}[1m]))","legendFormat":"{{service}}","queryType":"range"}]
+    },
+    {
+      "id": 2, "type": "logs", "title": "Журнал приложения и тестовые события",
+      "gridPos": {"x":0,"y":7,"w":24,"h":15},
+      "datasource": {"type":"loki","uid":"loki"},
+      "targets": [{"refId":"A","expr":"{job=\"scoring\"}","queryType":"range"}],
+      "options": {"showTime":true,"showLabels":true,"sortOrder":"Descending","wrapLogMessage":true}
+    }
+  ]
+}
