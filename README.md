@@ -1,159 +1,169 @@
-# credit-scoring-model
+# credit-scoring-mlops
 
-Автоматизированный пайплайн для PD-модели: вероятность дефолта клиента по кредитной карте в следующем месяце. Данные: Default of Credit Card Clients Dataset (UCI), 30000 клиентов, 22.1% дефолтов, целевая переменная `default.payment.next.month`.
+Итоговый проект по дисциплине «Автоматизация процессов доставки и развертывания моделей машинного обучения». Продолжение [credit-scoring-model](https://github.com/EgorCOStylev/credit-scoring-model) с сохранением истории. [Описание первого этапа](BASELINE.md) относится к классическим моделям и старому API.
 
-Пайплайн: валидация данных (Great Expectations), очистка и сплит, признаки внутри sklearn Pipeline, подбор гиперпараметров (RandomizedSearchCV), трекинг в MLflow, версии данных и модели в DVC, FastAPI в Docker, проверка дрифта по PSI, CI в GitHub Actions.
+Задача — оценить вероятность дефолта клиента по кредитной карте в следующем месяце. Данные [Default of Credit Card Clients, UCI](https://doi.org/10.24432/C55S3H), I-Cheng Yeh, 30 000 наблюдений, доля дефолтов 22,12%. Это учебный стенд. Порог 0,5 служит примером, экономическая стоимость решений и справедливость по группам клиентов не оценивались.
 
-## Структура
+## Результаты на CPU
 
-```
-data/raw/            исходный CSV (под DVC)
-data/processed/      train.csv и test.csv после стадии prepare (под DVC)
-data/expectations/   выгрузка набора правил Great Expectations
-models/              обученная модель (под DVC)
-reports/             ROC-кривая, отчёты о дрифте
-notebooks/           EDA
-src/data/            make_dataset.py (очистка, сплит), validation.py (GE)
-src/features/        build_features.py (признаки)
-src/models/          pipeline.py, train.py, evaluate.py, predict.py
-src/api/             app.py (FastAPI)
-src/monitoring/      drift.py (PSI), simulate_drift.py
-tests/               pytest, tests/data/sample.csv (600 строк для тестов и CI)
-scripts/             run_docker.sh
-```
+Стратифицированное разбиение с seed 42, 24 000 строк для обучения и 6 000 для теста. Нейросеть получает 23 признака, за стандартизацией идут два скрытых слоя ReLU (128 и 64) и сигмоида. В ONNX включена стандартизация. Динамическое квантование применяется к весам MatMul.
 
-## Установка
+| Версия | ROC-AUC | Log loss | Размер, байт | p95, мс | Строк/с |
+|---|---:|---:|---:|---:|---:|
+| sklearn MLP | 0,76776 | 0,44153 | — | 1,2316 | 1 670 |
+| ONNX FP32 | 0,76776 | 0,44153 | 46 311 | 0,2095 | 7 274 |
+| ONNX INT8 | 0,76768 | 0,44167 | 15 676 | 0,2300 | 5 879 |
 
-Python 3.14 (версия в Dockerfile и в CI та же).
+Один клиент за вызов, один рабочий поток, 10 прогревов и 500 замеров на Windows. Измерено время вычисления без HTTP. [Полный отчёт](docs/benchmark.json) включает пакеты по 64 строки и четыре потока. Замеры относятся к одной машине. GPU и облачные инстансы ещё не измерялись.
 
-```
+FP32 воспроизводит исходные вероятности с максимальным отклонением 2,39×10⁻⁷. INT8 экономит 66% размера, но отклонение достигает 0,0124 для одного клиента. При одновременной обработке всех 6 000 строк отклонение достигало 0,2014 из-за общей шкалы активаций. Поэтому API принимает по одному клиенту. Для пакетного применения нужна отдельная валидация.
+
+Для старта выбраны две реплики FP32 с лимитом в одно ядро каждая. При четырёх потоках для одиночных запросов пропускная способность FP32 снизилась с 7 274 до 6 963 строк/с, а p95 вырос с 0,2095 до 1,3112 мс. Окончательный выбор ресурсов требует теста всего сервиса.
+
+## Локальный запуск
+
+Python 3.12 или 3.13. Выполнять из корня в отдельном окружении. Для первой загрузки нужен интернет.
+
+```powershell
 python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements-dev.txt
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-mlops.txt
+python -m src.data.uci
+python -m src.models.release data/raw/uci.csv
+python -m uvicorn src.api.serve:app --port 8000
 ```
 
-Модель сохраняется pickle-ом, поэтому версия scikit-learn при обучении и в Docker-образе должна совпадать. Версии в `requirements.txt` зафиксированы по `pip freeze`.
+Загрузчик принимает и путь к ZIP UCI. Проверяет порядок признаков и контрольную сумму из `data/raw/uci.csv.dvc`. Старый указатель `UCI_Credit_Card.csv.dvc` относится к другому формату CSV. Локальный каталог `release/` содержит обе модели, отчёт и контрольную выборку, исключён из репозитория и воспроизводится командами выше.
 
-## DVC
+Во втором терминале:
 
-`dvc repro` требует файл `data/raw/UCI_Credit_Card.csv`, он не хранится в git: см. раздел «Данные».
-
-
-```
-git init
-dvc init
-dvc add data/raw/UCI_Credit_Card.csv
-dvc remote add -d local ../dvc-storage
-git add .dvc data/raw/UCI_Credit_Card.csv.dvc data/raw/.gitignore
-dvc repro
-dvc push
+```powershell
+Invoke-RestMethod http://localhost:8000/predict -Method Post -ContentType application/json -InFile tests/data/example_request.json
 ```
 
-`dvc repro` выполняет две стадии из `dvc.yaml`: `prepare` (валидация, очистка, сплит) и `train` (6 экспериментов, лучшая модель в `models/credit_default_model.pkl`, метрики в `metrics.json`, ROC в `reports/roc_curve.png`). Метрики: `dvc metrics show`.
+[Swagger](http://localhost:8000/docs) · [Метрики](http://localhost:8000/metrics) · [Готовность](http://localhost:8000/health)
 
-## Данные
+После обучения можно остановить uvicorn и запустить оба контейнера через `docker compose up --build`. [Интерфейс](http://localhost:8080) подставляет пример запроса. В Compose доля INT8 равна 20%. Заголовок `X-Experiment-ID` задаёт стабильное распределение по группам. Без него всегда возвращается FP32. В ответе есть вариант и ревизия модели. Для оценки эффекта нужно сопоставить варианты с фактическими исходами по обезличенному идентификатору во внешней системе.
 
-Файл `data/raw/UCI_Credit_Card.csv` не хранится в git (версионируется DVC, в репозитории лежит `UCI_Credit_Card.csv.dvc`). Скачайте датасет Default of Credit Card Clients с UCI Machine Learning Repository и положите в `data/raw/`. Хэш файла совпадёт с записью в `.dvc`, после этого работает `dvc repro`. Для тестов и CI используется выборка `tests/data/sample.csv` (600 строк).
+## Проверки
 
-## Валидация данных
-
-```
-python -m src.data.validation data/raw/UCI_Credit_Card.csv --dump-suite data/expectations/credit_data_suite.json
-```
-
-Код выхода 1, если нарушено хотя бы одно правило. Тесты на аномалии: `pytest tests/test_validation.py`. В CI валидация идёт на `tests/data/sample.csv`.
-
-## MLflow
-
-```
-mlflow ui --backend-store-uri sqlite:///mlflow.db
+```bash
+python -m pip install matplotlib "great-expectations>=1,<2"
+python -m pytest tests checks -q
+python -m src.monitoring.watch release release/reference.csv release/monitoring
 ```
 
-Запускайте из корня репозитория после `dvc repro`: файл `mlflow.db` создаётся при обучении и читается из текущей папки. Откройте http://localhost:5000, эксперимент `Credit_Default_Prediction`. Каждый запуск логирует параметры, `cv_roc_auc`, `threshold`, `test_roc_auc`, `test_precision`, `test_recall`, `test_f1`, ROC-кривую и модель. Лучшая модель выбирается по `cv_roc_auc` на train, порог классификации по out-of-fold предсказаниям train, test не участвует в выборе.
+Последняя команда проверяет отсутствие сдвига на эталоне. Для реальной оценки замените второй аргумент на свежую выгрузку. Отчёт Evidently сохраняется в `drift.html`, решение о переобучении — в `status.json`. Тест с искусственным сдвигом находится в `checks/test_release.py`.
 
-## Тесты и стиль
+## Проверка на локальном стенде
 
-```
-pytest
-black --check .
-flake8
-```
+![Контейнеры backend и frontend в Docker Desktop](docs/img/compose_running.png)
 
-## API и Docker
+Форма отправила пример через NGINX в FastAPI и получила 12,23% от FP32. [Схема API](docs/img/mlops_swagger.png) · [Результаты pytest](docs/img/mlops_tests.png).
 
-После `dvc repro` в `models/` лежит модель.
+![Пример ответа модели на запрос из браузера](docs/img/frontend_prediction.png)
 
-```
-bash scripts/run_docker.sh
-```
+Для проверки маршрутизации отправили один пример с 30 разными значениями X-Experiment-ID от demo-1 до demo-30. Получили 25 ответов FP32 и 5 INT8. Это проверка распределения запросов. Для сравнения качества групп нужны фактические исходы.
 
-Скрипт собирает образ, запускает контейнер на порту 8000 и отправляет пример из `tests/data/example_request.json` на `POST /predict`. Ответ: `default_prediction` (0 или 1) и `default_probability`. Документация: http://localhost:8000/docs.
+### Симуляция дрифта
 
-Без Docker: `uvicorn src.api.app:app --port 8000`.
+После контрольного запуска выполните из корня проекта:
 
-## Мониторинг дрифта (симуляция)
-
-```
-python -m src.monitoring.simulate_drift --n 500 --report reports/drift_report_baseline.json
-python -m src.monitoring.simulate_drift --n 500 --shift --report reports/drift_report_shift.json
+```powershell
+python -m src.monitoring.demo_shift
+Start-Process .\release\monitoring_shift\drift.html
 ```
 
-Скрипт берёт 500 строк test, отправляет их в API и считает PSI по `PAY_0`, `LIMIT_BAL`, `AGE`, `BILL_AMT1`, `PAY_AMT1` и по предсказанной вероятности относительно train. Пороги: PSI < 0.1 стабильно, 0.1-0.25 умеренный сдвиг, от 0.25 значимый. Флаг `--shift` искусственно сдвигает `PAY_0` на единицу и режет `LIMIT_BAL` на 30%.
+Сценарий увеличивает возраст на 10 лет, уменьшает лимиты на 40%, умножает суммы счетов на 1,8 и сдвигает шесть кодов платежей на единицу. Изменения применяются к копии 6 000 наблюдений. Метки дефолта исключены, поэтому падение ROC-AUC и условный сдвиг не рассчитываются.
 
-## Результаты
+| Окно | Признаки со сдвигом | Доля | Сигнал переобучения |
+|---|---:|---:|---|
+| Эталон против самого себя | 0 из 23 | 0% | Нет |
+| [Синтетическое окно](docs/shift.json) | 14 из 23 | 60,87% | Да |
 
-Метрики на отложенной выборке (20% данных, 6000 клиентов). Порог классификации подобран по out-of-fold предсказаниям train, лучшая модель выбрана по `cv_roc_auc`.
+Порог проекта для сигнала переобучения равен 30%, стандартный порог отчёта Evidently для всего набора равен 50%. В этом опыте превышены оба. Демонстрация только формирует сигнал и отчёт. Запуск обучения выполняет отдельный DAG.
 
-| Эксперимент | cv_roc_auc | test_roc_auc | test_precision | test_recall | test_f1 |
-|---|---|---|---|---|---|
-| logreg_l2 | 0.7597 | 0.7472 | 0.478 | 0.558 | 0.515 |
-| rf_shallow | 0.7855 | 0.7794 | 0.531 | 0.548 | 0.540 |
-| rf_deep | 0.7855 | 0.7767 | 0.502 | 0.579 | 0.537 |
-| gb_base | 0.7859 | 0.7812 | 0.486 | 0.605 | 0.539 |
-| hgb | 0.7866 | 0.7822 | 0.504 | 0.596 | 0.546 |
-| hgb_regularized | 0.7870 | 0.7822 | 0.505 | 0.594 | 0.546 |
+[Контрольный отчёт Evidently без сдвига](docs/img/evidently_reference.png)
 
-Итоговая модель: `hgb_regularized`, порог 0.258.
+![Отчёт Evidently после симуляции сдвига](docs/img/evidently_shift.png)
 
-![ROC](docs/img/roc_curve.png)
+## Локальный мониторинг
 
-### Анализ экспериментов (MLflow)
+При работающем backend запустите в PowerShell:
 
-Деревянные модели достигают `cv_roc_auc` 0.786-0.787 и test ROC-AUC 0.777-0.782, логистическая регрессия отстаёт (0.760 и 0.747). Различия между деревьями находятся в пределах 0.0015 AUC по `cv_roc_auc`. Поиск выбирал неглубокие деревья с сильной регуляризацией, возможно, из-за шумности данных. Разница между CV и test у лучших моделей около 0.005 (`hgb`, `hgb_regularized`), у `rf_deep` 0.009, у `logreg_l2` 0.0125: сильного переобучения нет. `HistGradientBoosting` (около 20 с) в несколько раз быстрее `GradientBoosting` (2.5 мин) при том же качестве.
+```powershell
+docker compose --profile monitoring up -d prometheus loki grafana
+.\scripts\demo_traffic.ps1
+```
 
-Разница в precision и recall между деревьями в основном отражает положение порога на кривой precision-recall, поэтому для сравнения моделей надёжнее AUC и F1. Порог логистической регрессии (0.563) выше остальных (0.245-0.306) из-за `class_weight=balanced`.
+[Дашборд Grafana](http://127.0.0.1:3000/d/scoring-local) доступен локально в режиме просмотра. [Цели Prometheus](http://127.0.0.1:9090/targets) показывают состояние сбора метрик, а [правила](http://127.0.0.1:9090/alerts) отслеживают ошибки и недоступность API. Уведомления во внешние системы не отправляются.
 
-![Запуски](docs/img/mlflow_runs.png)
-![Сравнение](docs/img/mlflow_compare.png)
-![Параметры](docs/img/mlflow_params.png)
+Скрипт отправляет 120 тестовых запросов с разными идентификаторами. Метрики обновляются каждые 5 секунд. Задержка p95 оценивается по гистограмме за последние 30 секунд и без трафика может отсутствовать. Счётчики включают предыдущие обращения с момента запуска API. Чтобы остановить только мониторинг, выполните `docker compose --profile monitoring stop grafana prometheus loki`.
 
-### API и Docker
+На момент снимка Grafana показывала 183 успешных прогноза и 0 ошибок инференса с запуска API. Prometheus получал данные от 1 из 1 целей. [Статус цели](docs/img/prometheus_target.png) · [Четыре контейнера до добавления Loki](docs/img/compose_monitoring.png).
 
-![Swagger](docs/img/swagger.png)
-![Сборка](docs/img/docker_build.png)
-![Контейнер](docs/img/docker_containers.png)
-![Ответ](docs/img/predict_response.png)
+![Нагрузка по версиям, задержка и память](docs/img/grafana_local.png)
 
-### Мониторинг дрифта
+### Логи и проверка алерта
 
-Настоящего дрифта в данных нет: эталон (train) и входящие данные (test) получены одним сплитом. Сдвиг в режиме `--shift` внесён искусственно (`PAY_0` плюс единица, `LIMIT_BAL` умножен на 0.7), поэтому эксперимент проверяет детектор. Без сдвига все PSI ниже 0.1. Со сдвигом детектор сработал по `PAY_0`, `LIMIT_BAL` и предсказанной вероятности, а несдвинутые признаки остались стабильными. Отчёты: `reports/drift_report_baseline.json`, `reports/drift_report_shift.json`.
+Loki хранит события в отдельном томе. В локальном Compose сборщик запускается на хосте, доступ к Docker-сокету из контейнеров не требуется. Запустите в отдельном терминале из корня проекта:
 
-| Признак | PSI без сдвига | PSI со сдвигом |
-|---|---|---|
-| PAY_0 | 0.0075 | 2.0502 |
-| LIMIT_BAL | 0.0214 | 1.5514 |
-| AGE | 0.0258 | 0.0258 |
-| BILL_AMT1 | 0.0125 | 0.0125 |
-| PAY_AMT1 | 0.0209 | 0.0209 |
-| predicted_probability | 0.0394 | 0.4925 |
+```powershell
+python scripts/local_logs.py --follow
+```
 
-![Без сдвига](docs/img/drift_baseline.png)
-![Со сдвигом](docs/img/drift_shift.png)
+Сборщик читает последние 30 минут и далее проверяет логи каждые 5 секунд до Ctrl+C. Без флага он выполняет однократный сбор. Отправляются только сообщения о запуске, тип и статус разрешённых HTTP-запросов и ошибки инференса с версией. Для появления новых записей нажмите кнопку расчёта на [фронтенде](http://127.0.0.1:8080). Запросы напрямую к API обходят журнал NGINX.
 
-### CI
+[Журнал в Grafana](http://127.0.0.1:3000/d/scoring-logs) · [Правило Scoring log errors](http://127.0.0.1:3000/alerting/grafana/scoring-log-errors/view)
 
-![CI](docs/img/ci_green.png)
+Команда `python scripts/local_logs.py --demo` отправляет одну синтетическую запись с меткой service=demo прямо в Loki. Правило проверяется раз в 10 секунд и учитывает ошибки за последние 2 минуты. Тест не меняет счётчики API. При локальной проверке Grafana показала firing для demo. Внешние уведомления не настроены.
 
-### Ограничения
+![Loki показывает успешные обращения к API и тестовую ошибку](docs/img/loki_local.png)
 
-В `MARRIAGE` код 0 (54 строки) свёрнут в код 3 как недокументированный, хотя доля дефолтов у этих групп отличается (9% и 26%). Влияние на метрики, вероятно, невелико, отдельно не проверялось.
+[Алерт в состоянии Firing для demo](docs/img/alert_firing.png) · [Пять запущенных контейнеров](docs/img/compose_loki.png)
+
+## Автоматическое переобучение
+
+[Запуск Airflow и описание сценариев](docs/airflow.md). DAG scoring проверяет входное окно в inspect_window. Задача candidate обучает сеть при изменении данных, дрейфе или по недельному расписанию. Результаты сохраняются отдельно от выпуска API.
+
+![Задача inspect_window передаёт результат проверки в candidate](docs/img/airflow_graph.png)
+
+Проверены три сценария. При первом запуске обучен кандидат, при повторной проверке стабильного окна обучение пропущено, при сдвиге 14 из 23 признаков оно запустилось снова. [Статусы задач в Grid и пояснение дат](docs/airflow.md#результаты-проверки) · [Шесть сервисов Docker Compose](docs/img/compose_airflow.png).
+
+## Kubernetes в Docker Desktop
+
+В локальном кластере v1.32.2 развёрнуты две реплики API и две реплики фронтенда на одном узле. Запросы прошли через NGINX и Service backend. По счётчикам подов 41 запрос распределился между репликами как 19 и 22. В серии из 40 запросов с разными идентификаторами FP32 получил 32, INT8 получил 8.
+
+Во время поочерёдного перезапуска backend успешно выполнены 86 из 86 запросов. Пример FP32 до и после перезапуска дал 12,23%. Проверялся перезапуск с тем же образом. Прогон не проверяет замену версии модели и отказ целого узла.
+
+Локальная конфигурация использует уже собранные образы Compose без обращения к реестру. Ingress и HPA исключены из локального варианта, поскольку в данном кластере нет контроллера Ingress и Metrics Server. Исходные манифесты остаются в deploy/k8s. Работа NetworkPolicy зависит от сетевого плагина и отдельно не проверялась.
+
+После обучения выполните в корне проекта:
+
+```powershell
+docker compose -p credit-scoring-mlops build frontend backend
+kubectl --context docker-desktop apply -k deploy/k8s-local
+kubectl --context docker-desktop -n scoring-local get deployments,pods,svc
+kubectl --context docker-desktop -n scoring-local port-forward --address 127.0.0.1 service/frontend 18080:8080
+```
+
+Пока работает проброс порта, откройте [локальную форму Kubernetes](http://127.0.0.1:18080). В ответе должна быть ревизия k8s-local. В другом терминале команда `python scripts/check_k8s.py` повторяет проверку распределения запросов и инициирует поочерёдный перезапуск только локального backend. Числа могут отличаться при повторном прогоне.
+
+После перезапуска в пространстве имён `scoring-local` все четыре пода имели статус Running и по 0 перезапусков контейнеров. Оба сервиса — ClusterIP. Результат проверки через `kubectl get replicasets`:
+
+| ReplicaSet | Требуется | Запущено | Готово |
+|---|---:|---:|---:|
+| backend-67b6dd74fb | 2 | 2 | 2 |
+| backend-844c9b794d | 0 | 0 | 0 |
+| frontend-b7fd75687 | 2 | 2 | 2 |
+
+В истории Deployment backend две ревизии. После перехода на вторую ревизию Kubernetes сохранил предыдущий ReplicaSet с нулём реплик. Метка `k8s-local` в интерфейсе обозначает конфигурацию стенда.
+
+![Прогноз через Kubernetes — 12,23% для FP32](docs/img/k8s_prediction.png)
+
+## Как устроен проект
+
+- [Архитектура и развёртывание](docs/deployment.md) — версии данных, GPU, облако, CI/CD и Airflow.
+- [Мониторинг и действия при инцидентах](docs/runbook.md) — Prometheus, Grafana, Loki, алерты и восстановление.
+- [Исходный проект](BASELINE.md) — прежние результаты, MLflow, DVC и классические модели. Для него используется `Dockerfile.baseline`.
+- [Результаты проверок](docs/verification.md) — границы локального прогона.
