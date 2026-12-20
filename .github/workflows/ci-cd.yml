@@ -41,7 +41,7 @@ jobs:
           kubectl kustomize deploy/k8s > /dev/null
           kubectl kustomize deploy/k8s-local > /dev/null
           docker compose --profile monitoring --profile training config --quiet
-      - uses: aquasecurity/trivy-action@0.33.1
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scanners: secret
@@ -52,13 +52,13 @@ jobs:
           docker run -d --name scoring -p 127.0.0.1:8000:8000 backend:ci
           curl -fsS --retry 10 --retry-connrefused http://localhost:8000/health
           curl -fsS -H 'Content-Type: application/json' -d @tests/data/example_request.json http://localhost:8000/predict
-      - uses: aquasecurity/trivy-action@0.33.1
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: backend:ci
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"
-      - uses: aquasecurity/trivy-action@0.33.1
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: frontend:ci
           severity: CRITICAL
