@@ -1,0 +1,18 @@
+Yandex Cloud | scoring-demo
+2026-12-20T19:13:23.1990401+03:00
+NAME                       READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/backend    2/2     2            2           61s
+deployment.apps/frontend   2/2     2            2           61s
+
+NAME                            READY   STATUS    RESTARTS   AGE
+pod/backend-65b68c95c8-6979c    1/1     Running   0          61s
+pod/backend-65b68c95c8-6s6qd    1/1     Running   0          61s
+pod/frontend-694fdfbf9f-jk7lh   1/1     Running   0          61s
+pod/frontend-694fdfbf9f-zz7tj   1/1     Running   0          61s
+POST /predict via frontend
+{
+  "default_probability": 0.1223355233669281,
+  "default_prediction": 0,
+  "variant": "fp32",
+  "revision": "yc-demo"
+}

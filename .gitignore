@@ -19,3 +19,6 @@ data/raw/uci.csv
 *.tfplan
 .env.*
 !*.example
+*.tfvars.json
+*.kubeconfig
+infra/demo/app.yaml

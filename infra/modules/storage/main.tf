@@ -4,8 +4,10 @@ terraform {
   }
 }
 variable "bucket" {}
+variable "folder" { type = string }
 resource "yandex_storage_bucket" "artifacts" {
-  bucket = var.bucket
+  folder_id = var.folder
+  bucket    = var.bucket
   versioning { enabled = true }
   anonymous_access_flags {
     read        = false

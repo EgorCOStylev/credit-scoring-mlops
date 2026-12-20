@@ -10,12 +10,23 @@ variable "sg" {}
 variable "zone" {}
 variable "gpu" {}
 variable "logs" {}
+variable "enable_master_logs" {
+  type    = bool
+  default = true
+}
+variable "demo_cpu" {
+  type    = bool
+  default = false
+}
 resource "yandex_iam_service_account" "account" {
   for_each = toset(["master", "node"])
   name     = "scoring-${each.key}"
 }
 resource "yandex_resourcemanager_folder_iam_member" "cluster" {
-  for_each  = { "k8s.clusters.agent" = "master", "vpc.publicAdmin" = "master", "logging.writer" = "master", "container-registry.images.puller" = "node" }
+  for_each = merge(
+    { "k8s.clusters.agent" = "master", "vpc.publicAdmin" = "master", "container-registry.images.puller" = "node" },
+    var.enable_master_logs ? { "logging.writer" = "master" } : {}
+  )
   folder_id = var.folder
   role      = each.key
   member    = "serviceAccount:${yandex_iam_service_account.account[each.value].id}"
@@ -35,11 +46,14 @@ resource "yandex_kubernetes_cluster" "main" {
       zone      = var.zone
       subnet_id = var.subnet
     }
-    master_logging {
-      enabled                = true
-      log_group_id           = var.logs
-      kube_apiserver_enabled = true
-      events_enabled         = true
+    dynamic "master_logging" {
+      for_each = var.enable_master_logs ? [1] : []
+      content {
+        enabled                = true
+        log_group_id           = var.logs
+        kube_apiserver_enabled = true
+        events_enabled         = true
+      }
     }
   }
   depends_on = [yandex_resourcemanager_folder_iam_member.cluster]
@@ -53,13 +67,13 @@ resource "yandex_kubernetes_node_group" "pool" {
   instance_template {
     platform_id = each.key == "gpu" ? "gpu-standard-v1" : "standard-v3"
     resources {
-      cores  = each.key == "gpu" ? 8 : 4
+      cores  = each.key == "gpu" ? 8 : (var.demo_cpu ? 2 : 4)
       memory = each.key == "gpu" ? 48 : 8
       gpus   = each.key == "gpu" ? 1 : 0
     }
     boot_disk {
-      type = "network-ssd"
-      size = 96
+      type = each.key == "cpu" && var.demo_cpu ? "network-hdd" : "network-ssd"
+      size = each.key == "cpu" && var.demo_cpu ? 30 : 96
     }
     network_interface {
       nat                = true
@@ -69,10 +83,17 @@ resource "yandex_kubernetes_node_group" "pool" {
     container_runtime { type = "containerd" }
   }
   scale_policy {
-    auto_scale {
-      min     = each.key == "gpu" ? 0 : 2
-      initial = each.key == "gpu" ? 0 : 2
-      max     = each.key == "gpu" ? 1 : 5
+    dynamic "fixed_scale" {
+      for_each = each.key == "cpu" && var.demo_cpu ? [1] : []
+      content { size = 1 }
+    }
+    dynamic "auto_scale" {
+      for_each = each.key == "cpu" && var.demo_cpu ? [] : [1]
+      content {
+        min     = each.key == "gpu" ? 0 : 2
+        initial = each.key == "gpu" ? 0 : 2
+        max     = each.key == "gpu" ? 1 : 5
+      }
     }
   }
   allocation_policy {
@@ -80,5 +101,3 @@ resource "yandex_kubernetes_node_group" "pool" {
   }
 }
 output "id" { value = yandex_kubernetes_cluster.main.id }
-
-

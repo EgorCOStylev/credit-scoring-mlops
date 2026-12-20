@@ -1,0 +1,38 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: scoring-demo
+resources:
+  - ../k8s
+  - namespace.yaml
+configMapGenerator:
+  - name: scoring
+    behavior: merge
+    literals:
+      - INT8_PERCENT=20
+      - REVISION=yc-demo
+images:
+  - name: example/backend
+    newName: cr.yandex/REGISTRY_ID/backend
+    newTag: demo
+  - name: example/frontend
+    newName: cr.yandex/REGISTRY_ID/frontend
+    newTag: demo
+patches:
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
+  - patch: |-
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: scoring
+      $patch: delete
+  - patch: |-
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: backend
+      $patch: delete

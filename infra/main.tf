@@ -36,6 +36,7 @@ module "vpc" {
 }
 module "storage" {
   source = "./modules/storage"
+  folder = var.folder
   bucket = var.bucket
 }
 module "monitoring" {

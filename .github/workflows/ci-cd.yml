@@ -38,6 +38,9 @@ jobs:
           terraform -chdir=infra fmt -recursive -check
           terraform -chdir=infra init -backend=false
           terraform -chdir=infra validate
+          terraform -chdir=infra/demo init -backend=false
+          terraform -chdir=infra/demo validate
+          kubectl kustomize deploy/yc-demo > /dev/null
           kubectl kustomize deploy/k8s > /dev/null
           kubectl kustomize deploy/k8s-local > /dev/null
           docker compose --profile monitoring --profile training config --quiet
